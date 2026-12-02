@@ -88,9 +88,10 @@ function openSplash(piece) {
   } else {
     splashVideo.hidden = true;
     splashImage.hidden = false;
-    splashImage.alt = pieceName(piece);
+    splashImage.alt = pieceTitle(piece);
     setArtSources(splashImage, piece, "60vh");
   }
+  document.getElementById("splashPlaque").firstChild.textContent = pieceTitle(piece);
   splash.hidden = false;
 }
 
@@ -104,6 +105,27 @@ function closeSplash() {
 
 function pieceName(piece) {
   return piece.src.replace(/^.*\//, "").replace(/\.[^.]+$/, "").replace(/_/g, " ");
+}
+
+// The name on a piece's plaque: its title from the manifest, or failing that
+// its filename.
+function pieceTitle(piece) {
+  return piece.title || pieceName(piece);
+}
+
+// The gold plaque under a computer's screen, as an element over the plate
+// (styles.css .plaque, placed per image): the title, at most two lines.
+function plaque(piece, className) {
+  const plate = document.createElement("div");
+  plate.className = "plaque " + className;
+  // The longest stretch the text can't break in, so the font can shrink to
+  // fit it on one line (styles.css .card-plaque) rather than split a word.
+  const title = pieceTitle(piece);
+  plate.style.setProperty("--word", Math.max(...title.split(/[\s\u00ad-]+/).map((w) => w.length)));
+  const text = document.createElement("span");
+  text.textContent = title;
+  plate.appendChild(text);
+  return plate;
 }
 
 let currentView = "3D";
@@ -149,19 +171,28 @@ function init() {
 }
 
 // The width the static view's pieces get: the screen between the frame's
-// columns (styles.css --col: clamp(30px, 6vw, 60px)).
+// columns (styles.css --col and --col-inset, from --beam).
 function staticWidth() {
   const w = window.innerWidth;
-  return w - 2 * Math.min(60, Math.max(30, 0.06 * w));
+  const beam = Math.min(0.16 * w, 96, 0.12 * window.innerHeight);
+  const column = Math.min(60, Math.max(30, 0.06 * w)) + (beam * 26) / 194;
+  return w - 2 * column;
 }
 
-// Starts at about two per row on phones and three or more on bigger screens.
+// A static view card is the computer, display-frame.png (926x1062), sized by
+// its height; with its margins (styles.css .flex-item) it takes
+// PIECE_FOOTPRINT of that height along a row.
+const PIECE_ASPECT = 926 / 1062;
+const PIECE_FOOTPRINT = PIECE_ASPECT + 2 * 0.015;
+
+// Starts at two per row filling a phone, three or more on bigger screens; at
+// most one per row.
 function setSliderAttributes(slider) {
   const screenWidth = window.innerWidth;
-  slider.max = staticWidth() - 20; // first: a range clamps value to its max
+  slider.max = Math.floor(staticWidth() / PIECE_FOOTPRINT); // first: a range clamps value to its max
   if (screenWidth <= 480) {
     slider.min = 80;
-    slider.value = Math.floor(staticWidth() / 2 - 20);
+    slider.value = Math.floor(staticWidth() / (2 * PIECE_FOOTPRINT)) - 1;
   } else if (screenWidth <= 1024) {
     slider.min = 120;
     slider.value = 220;
@@ -173,8 +204,9 @@ function setSliderAttributes(slider) {
 }
 
 function adjustImageSize(value) {
+  imageContainer.style.setProperty("--piece", `${value}px`);
   document.querySelectorAll(".flex-item").forEach((item) => {
-    item.style.width = `${value}px`;
+    item.style.width = `${value * PIECE_ASPECT}px`;
     item.style.height = `${value}px`;
     const img = item.querySelector(".flex-img");
     if (img.srcset) img.sizes = staticSizes(value, img.dataset.aspect);
@@ -182,9 +214,10 @@ function adjustImageSize(value) {
   updateColumnScrollbar();
 }
 
-// How wide a static view piece is drawn: it fits a box 60% wide and 50% tall.
+// How wide a static view piece is drawn, for a card `value` tall: it fits the
+// screen's box (styles.css .flex-img), 70% of the card wide and 50.8% tall.
 function staticSizes(value, aspect) {
-  return `${Math.round(Math.min(0.6, 0.5 * aspect) * value)}px`;
+  return `${Math.round(Math.min(0.7 * PIECE_ASPECT, 0.508 * aspect) * value)}px`;
 }
 
 function toggleView() {
@@ -679,12 +712,12 @@ function initColumnScrollbar() {
 function staticItem(piece, size) {
   const div = document.createElement("div");
   div.className = "flex-item";
-  div.style.width = `${size}px`;
+  div.style.width = `${size * PIECE_ASPECT}px`;
   div.style.height = `${size}px`;
 
   const disp = document.createElement("img");
   disp.className = "flex-display";
-  disp.src = "./assets/display-nox.png";
+  disp.src = "./assets/display-frame.png";
   disp.alt = "";
 
   let art;
@@ -703,7 +736,7 @@ function staticItem(piece, size) {
     art = document.createElement("img");
     art.loading = "lazy";
     art.decoding = "async";
-    art.alt = pieceName(piece);
+    art.alt = pieceTitle(piece);
     art.dataset.aspect = piece.w / piece.h;
     setArtSources(art, piece, staticSizes(size, art.dataset.aspect));
   }
@@ -712,6 +745,7 @@ function staticItem(piece, size) {
 
   div.appendChild(disp);
   div.appendChild(art);
+  div.appendChild(plaque(piece, "card-plaque"));
   return div;
 }
 
@@ -734,6 +768,7 @@ const screenVideos = [];
 function hangArt(piece, display, position, x, y, z) {
   display.piece = piece;
   display.children.forEach((child) => (child.piece = piece));
+  display.add(plaqueMesh(piece));
 
   const url = artUrl(piece.thumb);
   // A copy the browser cached without CORS headers fails as a texture; the
@@ -751,6 +786,67 @@ function hangArt(piece, display, position, x, y, z) {
     scene.add(plane);
     if (piece.loop) screenVideos.push({ piece, material, position, video: null });
   }
+}
+
+// The title on a 3D display's gold plate: drawn once onto a small canvas, on
+// a plane just in front of the plate (in the display model's own space the
+// plate spans x -1.57..1.58, y 0.3..1.7, its face at z 2.54). The plate is
+// lit much darker in the room than in the 2D images, so the lettering is
+// light gold with a dark edge under it; at most two lines, as big as fits.
+const PLAQUE_W = 3.0,
+  PLAQUE_H = 1.25,
+  PLAQUE_PX = 256;
+const plaqueGeometry = new THREE.PlaneGeometry(PLAQUE_W, PLAQUE_H);
+function plaqueMesh(piece) {
+  const canvas = document.createElement("canvas");
+  canvas.width = PLAQUE_PX;
+  canvas.height = Math.round((PLAQUE_PX * PLAQUE_H) / PLAQUE_W);
+  const ctx = canvas.getContext("2d");
+  const lines = fitPlaqueText(ctx, pieceTitle(piece), canvas.width * 0.92, canvas.height * 0.86);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const lineH = lines.size * 1.1;
+  lines.text.forEach((line, i) => {
+    const ty = canvas.height / 2 + (i - (lines.text.length - 1) / 2) * lineH;
+    ctx.fillStyle = "rgba(20, 12, 0, 0.85)";
+    ctx.fillText(line, canvas.width / 2, ty + 1.5);
+    ctx.fillStyle = "#ecca7c";
+    ctx.fillText(line, canvas.width / 2, ty);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  const mesh = new THREE.Mesh(plaqueGeometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
+  mesh.position.set(0.005, 1.0, 2.56);
+  mesh.piece = piece;
+  return mesh;
+}
+
+// The biggest font (and its one or two lines) that fits `title` in w x h;
+// past the smallest, the second line ends in an ellipsis.
+function fitPlaqueText(ctx, title, w, h) {
+  const words = title.split(/\s+/);
+  for (let size = Math.floor(h / 1.1); size >= 14; size -= 2) {
+    ctx.font = `600 ${size}px Futura, "Trebuchet MS", sans-serif`;
+    if (ctx.measureText(title).width <= w && size * 1.1 <= h) return { size, text: [title] };
+    if (size * 2.2 > h) continue;
+    const lines = wrapTwo(ctx, words, w);
+    if (lines) return { size, text: lines };
+  }
+  const size = 14;
+  ctx.font = `600 ${size}px Futura, "Trebuchet MS", sans-serif`;
+  const [first, ...rest] = words;
+  let second = rest.join(" ");
+  while (second && ctx.measureText(second + "…").width > w) second = second.slice(0, -1);
+  return { size, text: rest.length ? [first, second + "…"] : [first] };
+}
+
+// `words` split over two lines no wider than w, or null if they don't fit.
+function wrapTwo(ctx, words, w) {
+  for (let i = words.length - 1; i > 0; i--) {
+    const a = words.slice(0, i).join(" "),
+      b = words.slice(i).join(" ");
+    if (ctx.measureText(a).width <= w && ctx.measureText(b).width <= w) return [a, b];
+  }
+  return null;
 }
 
 // GIFs and videos play their loop on the screens, but only the few nearest
@@ -1274,7 +1370,7 @@ function onWindowResize() {
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   const slider = document.getElementById("sizeSlider");
-  slider.max = staticWidth() - 20;
+  slider.max = Math.floor(staticWidth() / PIECE_FOOTPRINT);
   if (+slider.value > +slider.max) slider.value = slider.max;
   adjustImageSize(slider.value); // also refits the scrollbar
 }
