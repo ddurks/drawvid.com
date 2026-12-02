@@ -120,14 +120,6 @@ function init() {
     adjustImageSize(this.value);
   });
 
-  const headerImg = document.getElementById("galleryHeaderImg");
-  headerImg.onload = function () {
-    adjustImagePosition(this);
-  };
-  if (headerImg.complete) {
-    adjustImagePosition(headerImg);
-  }
-
   [splashImage, splashVideo].forEach((el) =>
     el.addEventListener("click", () => {
       openFullscreen(splashPiece.src);
@@ -142,26 +134,34 @@ function init() {
     if (event.key === "Escape" && !splash.hidden) closeSplash();
   });
 
+  initColumnScrollbar();
+  addSkyClouds();
+  // The wheel scrolls the pieces wherever it's turned over the frame.
+  document.getElementById("galleryContainer").addEventListener(
+    "wheel",
+    (event) => {
+      if (!imageContainer.contains(event.target)) imageContainer.scrollTop += event.deltaY;
+    },
+    { passive: true }
+  );
+
   if (location.hash === "#2d") toggleView();
 }
 
-function adjustImagePosition(img) {
-  const viewportHeight = window.innerHeight;
-  const imgHeight = img.offsetHeight;
-
-  if (imgHeight > viewportHeight * 0.5) {
-    img.style.position = "relative";
-    img.style.top = "-50%";
-  }
+// The width the static view's pieces get: the screen between the frame's
+// columns (styles.css --col: clamp(30px, 6vw, 60px)).
+function staticWidth() {
+  const w = window.innerWidth;
+  return w - 2 * Math.min(60, Math.max(30, 0.06 * w));
 }
 
 // Starts at about two per row on phones and three or more on bigger screens.
 function setSliderAttributes(slider) {
   const screenWidth = window.innerWidth;
-  slider.max = screenWidth - 40; // first: a range clamps value to its max
+  slider.max = staticWidth() - 20; // first: a range clamps value to its max
   if (screenWidth <= 480) {
     slider.min = 80;
-    slider.value = Math.floor(screenWidth / 2 - 20);
+    slider.value = Math.floor(staticWidth() / 2 - 20);
   } else if (screenWidth <= 1024) {
     slider.min = 120;
     slider.value = 220;
@@ -179,6 +179,7 @@ function adjustImageSize(value) {
     const img = item.querySelector(".flex-img");
     if (img.srcset) img.sizes = staticSizes(value, img.dataset.aspect);
   });
+  updateColumnScrollbar();
 }
 
 // How wide a static view piece is drawn: it fits a box 60% wide and 50% tall.
@@ -190,10 +191,9 @@ function toggleView() {
   const toggleImage = document.getElementById("toggleImage");
 
   if (currentView === "2D") {
-    scroll2D = window.scrollY;
+    scroll2D = imageContainer.scrollTop;
     currentView = "3D";
     document.body.classList.remove("view-2d");
-    window.scrollTo(0, 0);
     toggleImage.src = "./assets/2d.png";
     controlsContainer.innerHTML = controlsHelp();
     clock.getDelta(); // drop the time spent in 2D so nothing jumps
@@ -208,7 +208,8 @@ function toggleView() {
     document.body.classList.add("view-2d");
     controlsContainer.innerHTML = "";
     toggleImage.src = "./assets/3d.png";
-    window.scrollTo(0, scroll2D);
+    imageContainer.scrollTop = scroll2D;
+    updateColumnScrollbar();
     history.replaceState(null, "", "#2d");
   }
 }
@@ -588,6 +589,91 @@ function shuffle(array) {
 function buildStaticGallery() {
   const size = document.getElementById("sizeSlider").value;
   pieces.forEach((piece) => imageContainer.appendChild(staticItem(piece, size)));
+  updateColumnScrollbar();
+}
+
+// The home page's clouds drifting across the sky behind the static view's
+// frame, each a random one of assets/clouds.png's four at its own speed
+// (styles.css .sky-cloud): five through the strip above the beam, and more at
+// every height, glimpsed around the columns as they pass. The negative
+// delays spread them across the sky from the start.
+function addSkyClouds() {
+  const sky = document.getElementById("frameSky");
+  for (let i = 0; i < 14; i++) {
+    const cloud = document.createElement("div");
+    cloud.className = "sky-cloud";
+    const seconds = 40 + Math.random() * 50;
+    const along = Math.random();
+    cloud.style.top =
+      i < 5
+        ? `calc((var(--beam) * 186 / 194 - var(--cpx) * 16) * ${along * 0.9})`
+        : `calc((100% - var(--cpx) * 16) * ${along})`;
+    cloud.style.backgroundPositionX = `calc(var(--cpx) * ${-Math.floor(Math.random() * 4) * 32})`;
+    cloud.style.animationDuration = `${seconds}s`;
+    cloud.style.animationDelay = `${-Math.random() * seconds}s`;
+    sky.appendChild(cloud);
+  }
+}
+
+// The right column is the static view's scrollbar: a translucent thumb on
+// its shaft, sized to how much of the gallery is on screen, that shows while
+// the pieces scroll (or the column is hovered) and can be dragged. A click
+// on the shaft jumps there. The shaft is the column's padding box: its
+// capital and base are border (styles.css .frame-column).
+const columnRight = document.getElementById("columnRight");
+const scrollThumb = document.getElementById("scrollThumb");
+let hideThumb;
+
+function updateColumnScrollbar() {
+  const { scrollTop, scrollHeight, clientHeight } = imageContainer;
+  const track = columnRight.clientHeight;
+  const max = scrollHeight - clientHeight;
+  columnRight.classList.toggle("scrollable", max > 0);
+  if (max <= 0) return;
+  const height = Math.max(36, (track * clientHeight) / scrollHeight);
+  scrollThumb.style.height = `${height}px`;
+  scrollThumb.style.transform = `translateY(${((track - height) * scrollTop) / max}px)`;
+}
+
+function initColumnScrollbar() {
+  imageContainer.addEventListener(
+    "scroll",
+    () => {
+      updateColumnScrollbar();
+      columnRight.classList.add("scrolling");
+      clearTimeout(hideThumb);
+      hideThumb = setTimeout(() => columnRight.classList.remove("scrolling"), 900);
+    },
+    { passive: true }
+  );
+
+  let drag = null;
+  scrollThumb.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    scrollThumb.setPointerCapture(event.pointerId);
+    drag = { y: event.clientY, top: imageContainer.scrollTop };
+    columnRight.classList.add("dragging");
+  });
+  scrollThumb.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    const { scrollHeight, clientHeight } = imageContainer;
+    const travel = columnRight.clientHeight - scrollThumb.offsetHeight;
+    imageContainer.scrollTop = drag.top + ((event.clientY - drag.y) * (scrollHeight - clientHeight)) / travel;
+  });
+  const endDrag = () => {
+    drag = null;
+    columnRight.classList.remove("dragging");
+  };
+  scrollThumb.addEventListener("pointerup", endDrag);
+  scrollThumb.addEventListener("pointercancel", endDrag);
+
+  columnRight.addEventListener("pointerdown", (event) => {
+    if (event.target !== columnRight) return;
+    const rect = columnRight.getBoundingClientRect();
+    const along = (event.clientY - rect.top - columnRight.clientTop) / columnRight.clientHeight;
+    const max = imageContainer.scrollHeight - imageContainer.clientHeight;
+    imageContainer.scrollTo({ top: Math.min(1, Math.max(0, along)) * max, behavior: "smooth" });
+  });
 }
 
 function staticItem(piece, size) {
@@ -728,8 +814,25 @@ function addDisplays(x, y, z) {
     scene.add(newDisplay);
     displays.push(newDisplay);
     allObjects.push(newDisplay);
+    addCameraBlocker(displayBox(), newDisplay);
+    addDisplayBody(newDisplay);
     return newDisplay;
   });
+}
+
+// Displays are solid: a static box the size of the model, turned with it.
+function addDisplayBody(display) {
+  const box = displayBox();
+  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const center = box.getCenter(new THREE.Vector3()).applyMatrix4(display.matrixWorld);
+  const body = new CANNON.Body({
+    mass: 0,
+    type: CANNON.Body.STATIC,
+    position: new CANNON.Vec3(center.x, center.y, center.z),
+  });
+  body.addShape(new CANNON.Box(new CANNON.Vec3(half.x, half.y, half.z)));
+  body.quaternion.set(display.quaternion.x, display.quaternion.y, display.quaternion.z, display.quaternion.w);
+  world.addBody(body);
 }
 
 // The next four pieces, each in front of its own display, in addDisplays' order.
@@ -761,6 +864,7 @@ function createRoom(x, y, z, roomSize, doorWidth, doorHeight) {
   spawnedRooms.add(roomKey(roomX, roomZ));
 
   hangRoomArt(addDisplays(x, y, z), x, y, z);
+  addCameraBlockers(x, y, z);
 
   const thickness = 6;
   const halfRoomSize = roomSize / 2;
@@ -845,6 +949,124 @@ function createRoom(x, y, z, roomSize, doorWidth, doorHeight) {
         world.addBody(wallBody);
       }
     });
+  });
+}
+
+// CAMERA: no wall ever comes between the player and the camera. Each room's
+// walls, the wall above its doorways and its doorway columns are boxes here,
+// and so is each display, in its own turned frame of reference (displays
+// are solid to the player too: addDisplayBody)
+// (measured from gallery.glb: walls from 18 to 20 out from the middle, the
+// doorway columns 3.16 to 6.85 along and 16.2 to 20 out, the wall above the
+// doorway 11.1 up and as far out as the columns). Each frame
+// the camera goes back out to the distance the player chose, then, if the
+// line from the player's head to it crosses a box, comes in to just short of
+// it, rising as it comes closer. Raycasting the room's own meshes each frame
+// would be far too slow.
+const cameraBlockers = [];
+let cameraDistance = null;
+const toCamera = new THREE.Vector3();
+const blockerHit = new THREE.Vector3();
+const cameraRay = new THREE.Ray();
+const localRay = new THREE.Ray();
+const localTarget = new THREE.Vector3();
+
+// A box the camera can't see through: in world space, or in `object`'s own
+// space when it's turned (a display).
+function addCameraBlocker(box, object) {
+  if (!object) return cameraBlockers.push({ box });
+  object.updateMatrixWorld(true);
+  cameraBlockers.push({ box, matrix: object.matrixWorld.clone(), inverse: object.matrixWorld.clone().invert() });
+}
+
+// The display model's bounds, unturned (it sits at the origin in gallery.glb).
+let displayBounds;
+function displayBox() {
+  displayBounds = displayBounds || new THREE.Box3().setFromObject(display);
+  return displayBounds;
+}
+
+function addCameraBlockers(x, y, z) {
+  const wall = roomSize / 2,
+    wallIn = 18,
+    door = 3.16,
+    column = 6.85,
+    columnIn = 16.16,
+    doorTop = 11.1;
+  // A box in this room, given along and across one of its walls: `along` the
+  // wall (x for the front and back, z for the sides) and `out` from the middle.
+  const box = (side, axis, along0, along1, y0, y1, out0, out1) => {
+    const [a0, a1, o0, o1] = [along0, along1, side * out0, side * out1];
+    const min = [Math.min(a0, a1), y + y0, Math.min(o0, o1)];
+    const max = [Math.max(a0, a1), y + y1, Math.max(o0, o1)];
+    if (axis === "x") {
+      addCameraBlocker(new THREE.Box3(new THREE.Vector3(x + min[0], min[1], z + min[2]), new THREE.Vector3(x + max[0], max[1], z + max[2])));
+    } else {
+      addCameraBlocker(new THREE.Box3(new THREE.Vector3(x + min[2], min[1], z + min[0]), new THREE.Vector3(x + max[2], max[1], z + max[0])));
+    }
+  };
+  for (const side of [-1, 1]) {
+    for (const axis of ["x", "z"]) {
+      box(side, axis, -wall, -door, -2, 50, wallIn, wall);
+      box(side, axis, door, wall, -2, 50, wallIn, wall);
+      box(side, axis, -column, column, doorTop, 50, columnIn, wall);
+      box(side, axis, -column, -door, -2, doorTop, columnIn, wall);
+      box(side, axis, door, column, -2, doorTop, columnIn, wall);
+    }
+  }
+}
+
+function updateCamera() {
+  const target = orbitControls.target;
+  if (cameraDistance !== null) {
+    toCamera.subVectors(camera.position, target).setLength(cameraDistance);
+    camera.position.copy(target).add(toCamera);
+  }
+  orbitControls.update();
+  toCamera.subVectors(camera.position, target);
+  cameraDistance = toCamera.length();
+  cameraRay.set(target, toCamera.normalize());
+  let clear = cameraDistance;
+  for (const { box, matrix, inverse } of cameraBlockers) {
+    let ray = cameraRay;
+    let from = target;
+    if (inverse) {
+      ray = localRay.copy(cameraRay).applyMatrix4(inverse);
+      from = localTarget.copy(target).applyMatrix4(inverse);
+    }
+    if (box.containsPoint(from) || !ray.intersectBox(box, blockerHit)) continue;
+    if (matrix) blockerHit.applyMatrix4(matrix);
+    clear = Math.min(clear, blockerHit.distanceTo(target) - 0.6);
+  }
+  if (clear < cameraDistance) {
+    // Pulled in close, it also rises to look down over the player's shoulder
+    // rather than into their back (straight up, so still clear of the wall).
+    const pulledTo = Math.max(1, clear);
+    camera.position.copy(target).addScaledVector(toCamera, pulledTo);
+    camera.position.y += Math.max(0, 5 - pulledTo) * 0.75;
+    camera.lookAt(target);
+  }
+  fadePlayer(camera.position.distanceTo(target));
+}
+
+// With the camera squeezed in close, the player fades so they don't fill the
+// view: fully there from 5 away, a quarter there at 2.
+let playerMaterials = null;
+function fadePlayer(distance) {
+  if (!guy) return;
+  if (!playerMaterials) {
+    playerMaterials = [];
+    guy.traverse((o) => {
+      if (o.material) {
+        o.material.transparent = true;
+        playerMaterials.push(o.material);
+      }
+    });
+  }
+  const opacity = Math.min(1, Math.max(0.25, (distance - 2) / 3 * 0.75 + 0.25));
+  playerMaterials.forEach((m) => {
+    m.opacity = opacity;
+    m.depthWrite = opacity === 1;
   });
 }
 
@@ -1027,7 +1249,7 @@ function animate() {
       updatePlayerRoom(characterControls.model.position);
     }
     if (++frame % 20 === 0) updateScreenVideos();
-    orbitControls.update();
+    updateCamera();
     renderer.render(scene, camera);
     world.step(timeStep, mixerUpdateDelta);
   }
@@ -1052,11 +1274,9 @@ function onWindowResize() {
   renderer.setSize(window.innerWidth, window.innerHeight);
 
   const slider = document.getElementById("sizeSlider");
-  slider.max = window.innerWidth - 40;
-  if (+slider.value > +slider.max) {
-    slider.value = slider.max;
-    adjustImageSize(slider.value);
-  }
+  slider.max = staticWidth() - 20;
+  if (+slider.value > +slider.max) slider.value = slider.max;
+  adjustImageSize(slider.value); // also refits the scrollbar
 }
 window.addEventListener("resize", onWindowResize);
 

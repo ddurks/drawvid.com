@@ -18,10 +18,20 @@ body {
     overflow: hidden;
 }
 
-/* The static view: shown with body.view-2d (index.js toggleView). */
-body.view-2d {
-    overflow: auto;
+/* The static view's temple frame, built from renders of the 3D room:
+   frame-pediment/-beam/-title.png are the header render (drawvidcom.png)
+   cut so its beam stretches to any width (pediment 186px tall, beam 194px
+   with 175px ends, the right one the left mirrored); frame-column.png is a column from gallery.glb (157x528, capital
+   116px, base 84px). --beam keeps the pediment (1080px wide) on screen. */
+:root {
+    --beam: min(16vw, 96px, 12vh);
+    --frame-top: calc(var(--beam) * 380 / 194);
+    --frame-base: calc(var(--beam) * 0.9);
+    --col: clamp(30px, 6vw, 60px);
 }
+
+/* The static view: shown with body.view-2d (index.js toggleView). Only the
+   pieces scroll, inside the frame. */
 body.view-2d #threeCanvas,
 body.view-2d #joystickWrapper,
 body.view-2d #loading {
@@ -53,7 +63,8 @@ body:not(.mobile) #joystickWrapper {
     height: auto;
 }
 .btn {
-	background: #7C7C7C;
+	/* marble, with the bevel of a block of it */
+	background: url(assets/marble.png) center / 300px #9a9a9a;
 	border-bottom: 6px inset rgba(0,0,0,.5);
 	border-left: 6px inset rgba(0,0,0,.5);
 	border-right: 6px inset rgba(255,255,255,.5);
@@ -69,35 +80,191 @@ body:not(.mobile) #joystickWrapper {
 	
 	&:focus,
 	&:hover {
-		background: #BCBCBC;
+		filter: brightness(1.12);
 	}
 }
 
 #galleryContainer {
-    width: 100%;
     display: none;
-    flex-direction: column;
-    margin: auto;
 }
 
-#galleryHeader {
+/* The home page's sky behind the whole frame, showing above the pediment
+   and around the columns, clouds drifting through (index.js addSkyClouds;
+   assets/clouds.png is four 32x16 clouds, each of their pixels drawn --cpx
+   wide). */
+#frameSky {
+    position: fixed;
+    inset: 0;
+    /* one pixel of the cloud sheet: a cloud is about half the sky's height */
+    --cpx: calc(var(--beam) / 32);
+    background: #639bff;
+    overflow: hidden;
+    z-index: 0;
+}
+.sky-cloud {
+    position: absolute;
+    left: 0;
+    width: calc(var(--cpx) * 32);
+    height: calc(var(--cpx) * 16);
+    background: url(../assets/clouds.png) 0 0 / calc(var(--cpx) * 128) calc(var(--cpx) * 16);
+    image-rendering: pixelated;
+    animation: drift linear infinite;
+}
+@keyframes drift {
+    from {
+        transform: translateX(calc(var(--cpx) * -32));
+    }
+    to {
+        transform: translateX(100vw);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sky-cloud {
+        animation-play-state: paused;
+    }
+}
+
+#frameTop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--frame-top);
+    z-index: 20;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+}
+.frame-pediment {
+    display: block;
+    height: calc(var(--beam) * 186 / 194);
+    width: auto;
+}
+.frame-beam {
+    position: relative;
+    box-sizing: border-box;
     width: 100%;
+    height: var(--beam);
+    border-style: solid;
+    --cap: calc(var(--beam) * 175 / 194);
+    border-width: 0 var(--cap);
+    border-image: url(assets/frame-beam.png) 0 175 fill / 0 var(--cap) stretch;
+}
+.frame-title {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 100%;
+    transform: translateX(-50%);
 }
 
-#galleryHeader img {
-    display: block;
-    max-width: 1024px;
-    width: 100%;
-    height: auto;
+.frame-column {
+    position: fixed;
+    top: var(--frame-top);
+    bottom: var(--frame-base);
+    width: var(--col);
+    box-sizing: border-box;
+    z-index: 20;
+    border-style: solid;
+    border-width: calc(var(--col) * 116 / 157) 0 calc(var(--col) * 84 / 157) 0;
+    border-image: url(assets/frame-column.png) 116 0 84 0 fill / calc(var(--col) * 116 / 157) 0 calc(var(--col) * 84 / 157) 0 stretch;
+}
+#columnLeft {
+    left: 0;
+}
+#columnRight {
+    right: 0;
+    cursor: pointer;
+}
+
+/* The right column is the scrollbar: a translucent thumb rides its shaft
+   (21-78% of its width), shown while scrolling, hovered or dragged. */
+#scrollThumb {
+    position: absolute;
+    top: 0;
+    left: 23%;
+    right: 23%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.75) 50%, rgba(255, 255, 255, 0.3));
+    box-shadow: 0 0 0 1px rgba(60, 60, 60, 0.35), 0 2px 6px rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    transition: opacity 0.35s;
+    touch-action: none;
+    cursor: grab;
+}
+#columnRight.scrolling #scrollThumb,
+#columnRight.dragging #scrollThumb,
+#columnRight:hover #scrollThumb {
+    opacity: 1;
+    transition-duration: 0.1s;
+}
+#columnRight.dragging #scrollThumb {
+    cursor: grabbing;
+}
+#columnRight:not(.scrollable) #scrollThumb {
+    display: none;
+}
+
+#imageContainer {
+    position: fixed;
+    top: var(--frame-top);
+    bottom: var(--frame-base);
+    left: var(--col);
+    right: var(--col);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: 10px 0;
+    box-sizing: border-box;
+}
+#imageContainer::-webkit-scrollbar {
+    display: none;
+}
+/* Depth: the wall behind the pieces, a shade darker than the frame, runs
+   back to the middle of each column, so only the columns' outer edges show
+   sky; it darkens where the columns stand against it. The frame's shadow
+   falls over the pieces as they scroll under it. */
+#frameWall {
+    position: fixed;
+    top: var(--frame-top);
+    bottom: var(--frame-base);
+    left: calc(var(--col) / 2);
+    right: calc(var(--col) / 2);
+    z-index: 1;
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0) calc(var(--col) * 1.1),
+            rgba(0, 0, 0, 0) calc(100% - var(--col) * 1.1), rgba(0, 0, 0, 0.4)),
+        linear-gradient(rgba(30, 30, 30, 0.16), rgba(30, 30, 30, 0.16)), url(assets/marble.png) center / cover;
+}
+#imageContainer {
+    z-index: 2;
+}
+#frameShade {
+    position: fixed;
+    top: var(--frame-top);
+    bottom: var(--frame-base);
+    left: var(--col);
+    right: var(--col);
+    z-index: 19;
+    pointer-events: none;
+    box-shadow: inset 0 20px 18px -12px rgba(0, 0, 0, 0.5), inset 0 -16px 14px -12px rgba(0, 0, 0, 0.35);
+}
+
+#frameBase {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--frame-base);
+    --cap: calc(var(--frame-base) * 175 / 194);
+    z-index: 20;
 }
 
 .flex-container {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    margin-top: 20px;
+    align-content: flex-start;
 }
 .flex-item {
     position: relative;
@@ -220,79 +387,111 @@ body:not(.mobile) #joystickWrapper {
     object-fit: contain;
 }
 
+/* The base's controls, sized from its height so they sit inside its
+   recessed panel (from about 23% to 87% of the way down the beam render) on
+   any screen: the slider at the left end, the switch button at the right,
+   with a gap between them. */
+:root {
+    --base-inset: calc(var(--frame-base) * 0.3);
+    --control-h: calc(var(--frame-base) * 0.5);
+    --control-bottom: calc(var(--frame-base) * 0.19); /* centers at 56% down */
+    --switch-w: calc(var(--frame-base) * 1.9);
+    --control-gap: max(36px, calc(var(--frame-base) * 0.6));
+}
 #slider {
     position: fixed;
-    top: 10px;
-    left: 10px;
-    width: 25vw;
-    z-index: 20;
+    z-index: 30;
     display: none;
     align-items: center;
-    gap: 8px;
+    gap: calc(var(--frame-base) * 0.15);
+    left: var(--base-inset);
+    right: calc(var(--base-inset) + var(--switch-w) + var(--control-gap));
+    bottom: var(--control-bottom);
+    height: var(--control-h);
 }
 #slider h2 {
     margin: 0;
+    font: 600 clamp(0.65rem, calc(var(--frame-base) * 0.2), 1.1rem) / 1 Futura, "Trebuchet MS", sans-serif;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    /* carved into the marble, like the title */
+    color: #8a8a8a;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 -1px 0 rgba(0, 0, 0, 0.35);
 }
 
-/* General styles for the slider */
+/* The size slider, in marble: a groove in the stone and a polished knob. */
 input[type="range"] {
-    -webkit-appearance: none; /* Overrides default appearance */
-    width: 100%; /* Full-width slider */
-    background: transparent; /* Removes default background */
+    --knob: calc(var(--frame-base) * 0.36);
+    --groove: max(6px, calc(var(--frame-base) * 0.11));
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    background: transparent;
     cursor: pointer;
 }
-
-/* Styling the track (part the thumb slides along) */
 input[type="range"]::-webkit-slider-runnable-track {
-    width: 100%;
-    height: 10px;
-    background: #000; /* Black track */
-    border-radius: 4px;
+    height: var(--groove);
+    border-radius: 999px;
+    background: url(assets/marble.png) center / 260px;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55), inset 0 -1px 1px rgba(255, 255, 255, 0.5), 0 1px 0 rgba(255, 255, 255, 0.7);
 }
-
 input[type="range"]::-moz-range-track {
-    width: 100%;
-    height: 8px;
-    background: #000; /* Black track */
-    border-radius: 4px;
+    height: var(--groove);
+    border-radius: 999px;
+    background: url(assets/marble.png) center / 260px;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55), inset 0 -1px 1px rgba(255, 255, 255, 0.5), 0 1px 0 rgba(255, 255, 255, 0.7);
 }
-
-input[type="range"]::-ms-track {
-    width: 100%;
-    height: 8px;
-    background: #000; /* Black track */
-    border-radius: 4px;
-}
-
-/* Styling the thumb (the part you drag) */
 input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none; /* Removes default styles */
+    -webkit-appearance: none;
     appearance: none;
-    width: 50px;
-    height: 50px;
-    background: #fff; /* White thumb */
-    border-radius: 50%; /* Circle shape */
-    border: none; /* No border */
-    margin-top: -20px; /* Centers the thumb on the track */
+    width: var(--knob);
+    height: var(--knob);
+    margin-top: calc((var(--groove) - var(--knob)) / 2); /* centers it on the groove */
+    border: none;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 45%),
+        url(assets/marble.png) center / 80px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5), inset 0 -3px 5px rgba(0, 0, 0, 0.3), inset 0 2px 2px rgba(255, 255, 255, 0.6);
 }
-
 input[type="range"]::-moz-range-thumb {
-    width: 20px;
-    height: 20px;
-    background: #fff; /* White thumb */
-    border-radius: 50%;
+    width: var(--knob);
+    height: var(--knob);
     border: none;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 45%),
+        url(assets/marble.png) center / 80px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5), inset 0 -3px 5px rgba(0, 0, 0, 0.3), inset 0 2px 2px rgba(255, 255, 255, 0.6);
 }
 
-input[type="range"]::-ms-thumb {
-    width: 20px;
-    height: 20px;
-    background: #fff; /* White thumb */
-    border-radius: 50%;
-    border: none;
+/* In 2D the switch button sits on the frame's base, right of the slider,
+   laid out in a row. */
+body.view-2d #toggleControl {
+    top: auto;
+    right: var(--base-inset);
+    bottom: var(--control-bottom);
+    width: var(--switch-w);
+    height: var(--control-h);
 }
-/* Phones: a smaller switch button and slider, and room above the header
-   for both, since they stay fixed over the top of the page. */
+body.view-2d #toggleView {
+    flex-direction: row;
+    justify-content: center;
+    gap: 0.3em;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0 0.3em;
+    white-space: nowrap;
+    font-size: clamp(0.65rem, calc(var(--frame-base) * 0.2), 1.1rem);
+    border-width: 2px;
+}
+body.view-2d #toggleImage {
+    height: 70%;
+    width: auto;
+}
+
+/* Phones: a smaller switch button in 3D. */
 @media (max-width: 600px) {
     .btn {
         font-size: 1.1rem;
@@ -304,20 +503,5 @@ input[type="range"]::-ms-thumb {
     }
     #controls {
         font-size: 0.9rem;
-    }
-    #slider {
-        width: calc(100vw - 150px);
-        top: 18px;
-    }
-    #slider h2 {
-        font-size: 1rem;
-    }
-    input[type="range"]::-webkit-slider-thumb {
-        width: 28px;
-        height: 28px;
-        margin-top: -9px;
-    }
-    #galleryContainer {
-        padding-top: 70px;
     }
 }
