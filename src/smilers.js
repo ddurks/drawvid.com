@@ -53,8 +53,8 @@ const ACTIVE_FPS = 60,
 
 // The games that take turns on the middle button. Each name is its subdomain
 // of drawvid.com and its assets/<name>-button.png.
-// appleroyale, balls, fih and stuntguy have buttons drawn, to add when they're out.
-const ROTATING_GAMES = ["cyberia"];
+// appleroyale, balls and fih have buttons drawn, to add when they're out.
+const ROTATING_GAMES = ["cyberia", "stuntguy"];
 const GAME_ROTATE_MS = 2500;
 
 var IS_MOBILE;
