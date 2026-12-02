@@ -14,9 +14,24 @@ html, body {
     position: absolute;
     top: 40%;
 }
-#threeContainer {
-    width: 100%;
-    height: 100%;
+body {
+    overflow: hidden;
+}
+
+/* The static view: shown with body.view-2d (index.js toggleView). */
+body.view-2d {
+    overflow: auto;
+}
+body.view-2d #threeCanvas,
+body.view-2d #joystickWrapper,
+body.view-2d #loading {
+    display: none;
+}
+body.view-2d #galleryContainer,
+body.view-2d #slider {
+    display: flex;
+}
+body:not(.mobile) #joystickWrapper {
     display: none;
 }
 
@@ -110,6 +125,7 @@ html, body {
 }
 
 .flex-img {
+    cursor: zoom-in;
     top: 43%;
     width: 60%;
     height: 50%;
@@ -142,27 +158,66 @@ html, body {
     touch-action: manipulation;
 }
 
-.full-screen-image {
+/* SPLASH: the clicked piece on the computer (assets/display-nox.png, 1080px
+   square). The screen and the X's spot in the bezel are measured from it. */
+#splash {
     position: fixed;
-    display: none;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    max-height: 100%;
-    max-width: 100%;
-    height: 80vh;
-    width: auto;
-    z-index: 15;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.35);
 }
-.top-image {
-    display:none;
-    position: fixed;
-    top: 45%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 20;
-    max-width: 50vh;
-    max-height: 50vh;
+#splash[hidden],
+#splash [hidden] {
+    display: none;
+}
+#splashComputer {
+    position: relative;
+    width: min(88vh, 96vw);
+    aspect-ratio: 1;
+}
+.splash-bezel {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.splash-screen {
+    position: absolute;
+    left: 18.9%;   /* 204px */
+    top: 12.6%;    /* 136px */
+    width: 61.9%;  /* to 872px */
+    height: 62.2%; /* to 807px */
+    padding: 2.5%;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.splash-screen img,
+.splash-screen video {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    cursor: zoom-in;
+}
+#splashClose {
+    position: absolute;
+    left: 82.6%;  /* centered at 937px, 72px: the bezel's top right corner */
+    top: 2.5%;
+    width: 8.4%;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+#splashClose img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
 }
 
 #slider {
@@ -172,6 +227,11 @@ html, body {
     width: 25vw;
     z-index: 20;
     display: none;
+    align-items: center;
+    gap: 8px;
+}
+#slider h2 {
+    margin: 0;
 }
 
 /* General styles for the slider */
@@ -230,4 +290,34 @@ input[type="range"]::-ms-thumb {
     background: #fff; /* White thumb */
     border-radius: 50%;
     border: none;
+}
+/* Phones: a smaller switch button and slider, and room above the header
+   for both, since they stay fixed over the top of the page. */
+@media (max-width: 600px) {
+    .btn {
+        font-size: 1.1rem;
+        margin: 0;
+        border-width: 4px;
+    }
+    #toggleImage {
+        width: 32px;
+    }
+    #controls {
+        font-size: 0.9rem;
+    }
+    #slider {
+        width: calc(100vw - 150px);
+        top: 18px;
+    }
+    #slider h2 {
+        font-size: 1rem;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+        width: 28px;
+        height: 28px;
+        margin-top: -9px;
+    }
+    #galleryContainer {
+        padding-top: 70px;
+    }
 }

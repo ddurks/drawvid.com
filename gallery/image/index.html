@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>drawvid image</title>
 <style>
   body, html {
@@ -18,6 +19,9 @@
     background-repeat: no-repeat;
   }
 
+  [hidden] {
+    display: none !important;
+  }
   .fullscreen-image {
     max-width: 90%;
     max-height: 90%;
@@ -27,12 +31,23 @@
   <script defer src="https://hq.drawvid.com/v.js"></script>
 </head>
 <body>
-<img src="" alt="Drawvid Gallery Image" id="fullscreenImage" class="fullscreen-image">
+<img alt="Drawvid Gallery Image" id="fullscreenImage" class="fullscreen-image" hidden>
+<video id="fullscreenVideo" class="fullscreen-image" controls autoplay loop playsinline hidden></video>
 
 <script>
+  // ?key=png/name.png (or jpg/..., mp4/...): a piece served by art.drawvid.com.
   window.onload = function() {
-    var imageUrl = new URLSearchParams(window.location.search).get('url');
-    document.getElementById('fullscreenImage').src = imageUrl;
+    var key = new URLSearchParams(window.location.search).get('key') || '';
+    if (!/^(png|jpg|mp4)\//.test(key)) return;
+    var url = 'https://art.drawvid.com/' + key.split('/').map(encodeURIComponent).join('/');
+    var el = document.getElementById(/\.mp4$/i.test(key) ? 'fullscreenVideo' : 'fullscreenImage');
+    el.src = url;
+    el.hidden = false;
+    if (el.play) {
+      // A new tab may not autoplay with sound: start muted (unmute in controls).
+      el.play().catch(function() { el.muted = true; el.play(); });
+    }
+    document.title = 'drawvid: ' + key.replace(/^.*\//, '').replace(/\.[^.]+$/, '').replace(/_/g, ' ');
   };
 </script>
 </body>

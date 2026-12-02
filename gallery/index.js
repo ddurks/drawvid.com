@@ -17,31 +17,101 @@ if (
   IS_MOBILE = false;
 }
 const controlsContainer = document.getElementById("controls");
+if (IS_MOBILE) document.body.classList.add("mobile");
 
-if (IS_MOBILE) {
-  controlsContainer.innerHTML = `
+function controlsHelp() {
+  if (IS_MOBILE) {
+    return `
         <div>[joystick] - move</div>
         <div>[pinch and swipe] - camera</div>
     `;
-} else {
-  controlsContainer.innerHTML = `
+  }
+  return `
         <div>[W] [A] [S] [D] - move</div>
         <div>[scroll wheel] - zoom</div>
         <div>[click + drag] - camera</div>
     `;
 }
+controlsContainer.innerHTML = controlsHelp();
 
-AWS.config.update({
-  region: "ca-central-1",
-  credentials: new AWS.CognitoIdentityCredentials({
-    IdentityPoolId: "ca-central-1:afdb4202-24ce-4f95-a22a-dabdfef7a379",
-  }),
-});
-const s3 = new AWS.S3();
+// The art and its manifest come from art.drawvid.com (s3://drawvid-art behind
+// CloudFront); ../drawvid-art/tools/publish.py uploads pieces, makes their
+// thumbnails (at most THUMB px on the long side) and writes the manifest.
+// GIFs and videos also have `loop`, a small silent mp4 for the screens.
+const ART_HOST = "https://art.drawvid.com/";
+const THUMB = 768;
+function artUrl(key) {
+  return ART_HOST + key.split("/").map(encodeURIComponent).join("/");
+}
+
+// Shows a piece's thumbnail, letting the browser pick the full image when
+// it's drawn bigger than the thumbnail. A GIF loads in full to animate.
+function setArtSources(img, piece, sizes) {
+  img.removeAttribute("srcset");
+  if (piece.kind === "gif") {
+    img.src = artUrl(piece.src);
+    return;
+  }
+  const scale = Math.min(1, THUMB / Math.max(piece.w, piece.h));
+  if (scale < 1) {
+    img.srcset = `${artUrl(piece.thumb)} ${Math.round(piece.w * scale)}w, ${artUrl(piece.src)} ${piece.w}w`;
+    img.sizes = sizes;
+  }
+  img.src = artUrl(piece.thumb);
+}
+
+function openFullscreen(key) {
+  window.open("image/?key=" + encodeURIComponent(key), "_blank");
+}
+
+// SPLASH: a clicked piece, in full on the computer screen, in either view.
+// Clicking the piece opens it full size in a new tab; the X, a click outside
+// the computer, or Escape closes it. Videos play here with sound.
+const splash = document.getElementById("splash");
+const splashImage = document.getElementById("splashImage");
+const splashVideo = document.getElementById("splashVideo");
+let splashPiece = null;
+
+function openSplash(piece) {
+  splashPiece = piece;
+  if (piece.kind === "video") {
+    splashImage.hidden = true;
+    splashVideo.hidden = false;
+    splashVideo.poster = artUrl(piece.thumb);
+    splashVideo.src = artUrl(piece.src);
+    splashVideo.muted = false;
+    splashVideo.play().catch(() => {
+      // No sound without a fresh tap (some phones): play muted instead.
+      splashVideo.muted = true;
+      splashVideo.play().catch(() => {});
+    });
+  } else {
+    splashVideo.hidden = true;
+    splashImage.hidden = false;
+    splashImage.alt = pieceName(piece);
+    setArtSources(splashImage, piece, "60vh");
+  }
+  splash.hidden = false;
+}
+
+function closeSplash() {
+  splash.hidden = true;
+  splashPiece = null;
+  splashVideo.pause();
+  splashVideo.removeAttribute("src");
+  splashVideo.load();
+}
+
+function pieceName(piece) {
+  return piece.src.replace(/^.*\//, "").replace(/\.[^.]+$/, "").replace(/_/g, " ");
+}
 
 let currentView = "3D";
+let scroll2D = 0;
 
-document.addEventListener("DOMContentLoaded", function () {
+// Run once at the end of this module (the page is parsed by then). Not on
+// DOMContentLoaded: es-module-shims fires a second one, which ran this twice.
+function init() {
   document.getElementById("toggleView").addEventListener("click", toggleView);
 
   const slider = document.getElementById("sizeSlider");
@@ -58,12 +128,22 @@ document.addEventListener("DOMContentLoaded", function () {
     adjustImagePosition(headerImg);
   }
 
-  var imageElement = document.getElementById("topImage");
-  imageElement.addEventListener("click", function () {
-    var imageUrl = this.src;
-    window.open("image/?url=" + encodeURIComponent(imageUrl), "_blank");
+  [splashImage, splashVideo].forEach((el) =>
+    el.addEventListener("click", () => {
+      openFullscreen(splashPiece.src);
+      closeSplash();
+    })
+  );
+  document.getElementById("splashClose").addEventListener("click", closeSplash);
+  splash.addEventListener("click", (event) => {
+    if (event.target === splash) closeSplash();
   });
-});
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !splash.hidden) closeSplash();
+  });
+
+  if (location.hash === "#2d") toggleView();
+}
 
 function adjustImagePosition(img) {
   const viewportHeight = window.innerHeight;
@@ -75,77 +155,61 @@ function adjustImagePosition(img) {
   }
 }
 
+// Starts at about two per row on phones and three or more on bigger screens.
 function setSliderAttributes(slider) {
   const screenWidth = window.innerWidth;
+  slider.max = screenWidth - 40; // first: a range clamps value to its max
   if (screenWidth <= 480) {
-    // Mobile devices
-    slider.min = 50;
-    slider.max = screenWidth;
-    slider.value = 150;
+    slider.min = 80;
+    slider.value = Math.floor(screenWidth / 2 - 20);
   } else if (screenWidth <= 1024) {
-    // Tablets
-    slider.min = 100;
-    slider.max = screenWidth;
-    slider.value = 250;
+    slider.min = 120;
+    slider.value = 220;
   } else {
-    // Desktops
     slider.min = 150;
-    slider.max = screenWidth;
-    slider.value = 500;
+    slider.value = 300;
   }
   adjustImageSize(slider.value);
 }
 
 function adjustImageSize(value) {
-  const items = document.querySelectorAll(".flex-item");
-  items.forEach((item) => {
+  document.querySelectorAll(".flex-item").forEach((item) => {
     item.style.width = `${value}px`;
     item.style.height = `${value}px`;
+    const img = item.querySelector(".flex-img");
+    if (img.srcset) img.sizes = staticSizes(value, img.dataset.aspect);
   });
 }
 
+// How wide a static view piece is drawn: it fits a box 60% wide and 50% tall.
+function staticSizes(value, aspect) {
+  return `${Math.round(Math.min(0.6, 0.5 * aspect) * value)}px`;
+}
+
 function toggleView() {
-  const threeContainer = document.getElementById("threeCanvas");
-  const galleryContainer = document.getElementById("galleryContainer");
-  const slider = document.getElementById("slider");
-  const body = document.body;
-  const controls = document.getElementById("controls");
   const toggleImage = document.getElementById("toggleImage");
-  const joystick = document.getElementById("joystickWrapper");
 
   if (currentView === "2D") {
-    threeContainer.style.display = "block";
-    galleryContainer.style.display = "none";
-    slider.style.display = "none";
-    body.style.overflow = "hidden";
+    scroll2D = window.scrollY;
     currentView = "3D";
-    simulating = true;
+    document.body.classList.remove("view-2d");
+    window.scrollTo(0, 0);
     toggleImage.src = "./assets/2d.png";
-    joystick.style.display = "block";
-    if (IS_MOBILE) {
-      controlsContainer.innerHTML = `
-            <div>[joystick] - move</div>
-            <div>[pinch and swipe] - camera</div>
-        `;
-    } else {
-      controlsContainer.innerHTML = `
-            <div>[W] [A] [S] [D] - move</div>
-            <div>[scroll wheel] - zoom</div>
-            <div>[click + drag] - camera</div>
-        `;
-    }
+    controlsContainer.innerHTML = controlsHelp();
+    clock.getDelta(); // drop the time spent in 2D so nothing jumps
+    simulating = true;
+    history.replaceState(null, "", location.pathname + location.search);
   } else {
-    threeContainer.style.display = "none";
-    galleryContainer.style.display = "flex";
-    galleryContainer.style.flexDirection = "column";
-    slider.style.display = "flex";
-    body.style.overflow = "auto";
     currentView = "2D";
-    controls.innerHTML = "";
     simulating = false;
+    updateScreenVideos(); // pauses them all
+    releaseControls();
+    closeSplash();
+    document.body.classList.add("view-2d");
+    controlsContainer.innerHTML = "";
     toggleImage.src = "./assets/3d.png";
-    joystick.style.display = "none";
-    hideDisplayOverlay();
+    window.scrollTo(0, scroll2D);
+    history.replaceState(null, "", "#2d");
   }
 }
 
@@ -473,10 +537,28 @@ const roomSize = 40;
 const doorWidth = 1;
 const doorHeight = 20;
 var room, display;
-gLoader.load("./assets/gallery.glb", (gltf) => {
-  room = gltf.scene.getObjectByName("room");
-  display = gltf.scene.getObjectByName("display");
+const roomReady = new Promise((resolve) => {
+  gLoader.load("./assets/gallery.glb", (gltf) => {
+    room = gltf.scene.getObjectByName("room");
+    display = gltf.scene.getObjectByName("display");
+    resolve();
+  });
+});
 
+// One shuffled list for both views: each 3D room hangs the next four pieces
+// as it's built, and the static view shows them all in the same order.
+let pieces = [];
+let next3d = 0;
+const imageContainer = document.getElementById("imageContainer");
+const manifestReady = fetch(artUrl("manifest.json"))
+  .then((res) => res.json())
+  .then((manifest) => {
+    pieces = shuffle(manifest.pieces);
+    buildStaticGallery();
+  })
+  .catch((err) => console.log("Failed to load the art manifest", err));
+
+Promise.all([roomReady, manifestReady]).then(() => {
   createRoom(0, 0, 0, roomSize, doorWidth, doorHeight); // Central room
   for (let i = -1; i <= 1; i++) {
     for (let j = -1; j <= 1; j++) {
@@ -495,29 +577,6 @@ gLoader.load("./assets/gallery.glb", (gltf) => {
   }
 });
 
-const bucketName = "drawvid-art";
-const imageContainer = document.getElementById("imageContainer");
-var allArtData;
-async function loadAllArt() {
-  const prefix = "png/";
-  s3.listObjectsV2(
-    { Bucket: bucketName, Prefix: prefix },
-    async (err, data) => {
-      if (err) console.log(err, err.stack);
-      else {
-        allArtData = shuffle(data.Contents);
-        await load4ArtPieces(0, 0, 0);
-        for (let i = -1; i <= 1; i++) {
-          for (let j = -1; j <= 1; j++) {
-            if (i !== 0 || j !== 0) {
-              await load4ArtPieces(i * roomSize, 0, j * roomSize);
-            }
-          }
-        }
-      }
-    }
-  );
-}
 function shuffle(array) {
   for (let i = array.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -525,173 +584,131 @@ function shuffle(array) {
   }
   return array;
 }
-const TOTAL_ART = 182;
-let artIndex3d = 0,
-  artIndex2d = 0;
-loadAllArt();
 
-async function load4ArtPieces(x, y, z) {
-  const halfSize = 11.38;
-  const height = y + 4.7;
-  const positions = [
-    new THREE.Vector3(x - halfSize, height, z - halfSize),
-    new THREE.Vector3(x + halfSize, height, z - halfSize),
-    new THREE.Vector3(x - halfSize, height, z + halfSize),
-    new THREE.Vector3(x + halfSize, height, z + halfSize),
-  ];
-
-  const artPieces = Array.from({ length: 4 }, () => {
-    if (artIndex3d >= TOTAL_ART) return null;
-    return allArtData[artIndex3d++];
-  });
-  artIndex2d = artIndex3d;
-
-  artPieces.forEach(async (file, index) => {
-    if (!file) return;
-    const params = {
-      Bucket: bucketName,
-      Key: file.Key,
-    };
-    try {
-      const data = await s3GetObjectPromise(params);
-      const url = URL.createObjectURL(new Blob([data.Body]));
-      createPlaneWithTexture(url, positions[index], x, y, z);
-      addImageTo2DGallery(url);
-    } catch (err) {
-      console.log(err, err.stack);
-    }
-  });
+function buildStaticGallery() {
+  const size = document.getElementById("sizeSlider").value;
+  pieces.forEach((piece) => imageContainer.appendChild(staticItem(piece, size)));
 }
 
-async function loadMoreArt2D() {
-  const artPieces = Array.from({ length: 10 }, () => {
-    if (artIndex2d >= TOTAL_ART) return null;
-    return allArtData[artIndex2d++];
-  });
-
-  artPieces.forEach(async (file, index) => {
-    if (!file) return;
-    const params = {
-      Bucket: bucketName,
-      Key: file.Key,
-    };
-    try {
-      const data = await s3GetObjectPromise(params);
-      const url = URL.createObjectURL(new Blob([data.Body]));
-      addImageTo2DGallery(url);
-    } catch (err) {
-      console.log(err, err.stack);
-    }
-  });
-}
-
-let timer;
-window.addEventListener("scroll", () => {
-  if (timer) {
-    clearTimeout(timer);
-  }
-  timer = setTimeout(() => {
-    if (
-      currentView === "2D" &&
-      window.innerHeight + window.scrollY >= document.body.offsetHeight
-    ) {
-      loadMoreArt2D();
-    }
-  }, 1000); // Adjust the timeout to suit your needs, 100ms is generally a good starting point
-});
-
-function s3GetObjectPromise(params) {
-  return new Promise((resolve, reject) => {
-    s3.getObject(params, (err, data) => {
-      if (err) reject(err);
-      else resolve(data);
-    });
-  });
-}
-
-function addImageTo2DGallery(url) {
+function staticItem(piece, size) {
   const div = document.createElement("div");
   div.className = "flex-item";
-  const slider = document.getElementById("sizeSlider");
-  div.style.width = `${slider.value}px`;
-  div.style.height = `${slider.value}px`;
+  div.style.width = `${size}px`;
+  div.style.height = `${size}px`;
 
   const disp = document.createElement("img");
   disp.className = "flex-display";
   disp.src = "./assets/display-nox.png";
-  disp.alt = "Display Image";
+  disp.alt = "";
 
-  const img = document.createElement("img");
-  img.className = "flex-img";
-  img.src = url;
-  img.alt = "Gallery Image";
-  img.addEventListener("click", function () {
-    var imageUrl = this.src;
-    window.open("image?url=" + encodeURIComponent(imageUrl), "_blank");
-  });
-
-  // Add error handling to revoke URL in case the image fails to load
-  img.onerror = () => {
-    console.log("Failed to load gallery image");
-    URL.revokeObjectURL(url); // Ensure to free up resources on error as well
-  };
+  let art;
+  if (piece.loop) {
+    // A GIF or video plays its loop while on screen (staticLoops).
+    art = document.createElement("video");
+    art.muted = true;
+    art.loop = true;
+    art.playsInline = true;
+    art.preload = "none";
+    art.poster = artUrl(piece.thumb);
+    art.dataset.loop = artUrl(piece.loop);
+    staticLoops.observe(art);
+  } else {
+    // Loads only as it nears the screen.
+    art = document.createElement("img");
+    art.loading = "lazy";
+    art.decoding = "async";
+    art.alt = pieceName(piece);
+    art.dataset.aspect = piece.w / piece.h;
+    setArtSources(art, piece, staticSizes(size, art.dataset.aspect));
+  }
+  art.className = "flex-img";
+  art.addEventListener("click", () => openSplash(piece));
 
   div.appendChild(disp);
-  div.appendChild(img);
-  imageContainer.appendChild(div);
+  div.appendChild(art);
+  return div;
 }
 
+const staticLoops = new IntersectionObserver((entries) => {
+  entries.forEach(({ target: video, isIntersecting }) => {
+    if (isIntersecting) {
+      if (!video.src) video.src = video.dataset.loop;
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  });
+});
+
+// Art textures get their own loading manager so they don't re-fire the
+// scene's onLoad (which starts the render loop) as rooms are added.
+const artTextures = new THREE.TextureLoader(new THREE.LoadingManager());
 const sharedGeometry = new THREE.PlaneGeometry(5.5, 5.5);
-const img = new Image();
-function createPlaneWithTexture(textureURL, position, x, y, z) {
-  img.onload = function () {
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    canvas.width = img.width / 2;
-    canvas.height = img.height / 2;
+const screenVideos = [];
+function hangArt(piece, display, position, x, y, z) {
+  display.piece = piece;
+  display.children.forEach((child) => (child.piece = piece));
 
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const url = artUrl(piece.thumb);
+  // A copy the browser cached without CORS headers fails as a texture; the
+  // retry's query string skips that copy (CloudFront's cache ignores it).
+  artTextures.load(url, onTexture, undefined, () => artTextures.load(url + "?cors", onTexture));
 
-    const texture = new THREE.Texture(canvas);
-    texture.needsUpdate = true;
-
-    const material = new THREE.MeshBasicMaterial({
-      map: texture,
-      side: THREE.FrontSide,
-    });
+  function onTexture(texture) {
+    const material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.FrontSide });
     const plane = new THREE.Mesh(sharedGeometry, material);
-
+    // Fit the piece inside the square screen instead of stretching it.
+    const aspect = piece.w / piece.h;
+    plane.scale.set(Math.min(1, aspect), Math.min(1, 1 / aspect), 1);
     plane.position.copy(position);
     plane.lookAt(new THREE.Vector3(x, y + 4.7, z));
     scene.add(plane);
-
-    updateNearestDisplay(plane, textureURL, position);
-  };
-  img.src = textureURL;
+    if (piece.loop) screenVideos.push({ piece, material, position, video: null });
+  }
 }
 
-function updateNearestDisplay(plane, url, position) {
-  let minDist = Infinity;
-  let nearestDisplay = null;
-
-  displays.forEach((display, index) => {
-    if (!display.imageUrl) {
-      const dist = display.position.distanceTo(position);
-      if (dist < minDist) {
-        minDist = dist;
-        nearestDisplay = display;
-      }
-    }
-  });
-
-  if (nearestDisplay !== null) {
-    nearestDisplay.activeImage = plane;
-    nearestDisplay.imageUrl = url;
-    nearestDisplay.children.forEach((child) => {
-      child.activeImage = plane;
-      child.imageUrl = url;
-    });
+// GIFs and videos play their loop on the screens, but only the few nearest
+// the player at a time, and none in 2D; until a loop first plays, its screen
+// shows the thumbnail. Checked a few times a second from animate().
+const MAX_SCREEN_VIDEOS = IS_MOBILE ? 3 : 6;
+const SCREEN_VIDEO_RANGE = 30;
+function updateScreenVideos() {
+  let near = [];
+  if (simulating && guy) {
+    near = screenVideos
+      .map((s) => ({ s, d: s.position.distanceTo(guy.position) }))
+      .filter(({ d }) => d < SCREEN_VIDEO_RANGE)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, MAX_SCREEN_VIDEOS)
+      .map(({ s }) => s);
   }
+  screenVideos.forEach((s) => {
+    if (near.includes(s)) playScreenVideo(s);
+    else if (s.video && !s.video.paused) s.video.pause();
+  });
+}
+
+function playScreenVideo(s) {
+  if (!s.video) {
+    const video = document.createElement("video");
+    video.crossOrigin = "anonymous";
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.src = artUrl(s.piece.loop);
+    // Same retry as the textures (hangArt), for a copy cached without CORS.
+    video.addEventListener("error", () => (video.src = artUrl(s.piece.loop) + "?cors"), { once: true });
+    video.addEventListener(
+      "playing",
+      () => {
+        s.material.map = new THREE.VideoTexture(video);
+        s.material.needsUpdate = true;
+      },
+      { once: true }
+    );
+    s.video = video;
+  }
+  if (s.video.paused) s.video.play().catch(() => {});
 }
 
 var displays = [];
@@ -704,13 +721,29 @@ function addDisplays(x, y, z) {
     new THREE.Vector3(x + halfSize, y, z + halfSize),
   ];
 
-  positions.forEach((pos) => {
+  return positions.map((pos) => {
     let newDisplay = display.clone();
     newDisplay.position.set(pos.x, pos.y, pos.z);
     newDisplay.lookAt(new THREE.Vector3(x, y, z));
     scene.add(newDisplay);
     displays.push(newDisplay);
     allObjects.push(newDisplay);
+    return newDisplay;
+  });
+}
+
+// The next four pieces, each in front of its own display, in addDisplays' order.
+function hangRoomArt(roomDisplays, x, y, z) {
+  const halfSize = 11.38;
+  const height = y + 4.7;
+  const positions = [
+    new THREE.Vector3(x - halfSize, height, z - halfSize),
+    new THREE.Vector3(x + halfSize, height, z - halfSize),
+    new THREE.Vector3(x - halfSize, height, z + halfSize),
+    new THREE.Vector3(x + halfSize, height, z + halfSize),
+  ];
+  roomDisplays.forEach((d, i) => {
+    if (next3d < pieces.length) hangArt(pieces[next3d++], d, positions[i], x, y, z);
   });
 }
 
@@ -727,7 +760,7 @@ function createRoom(x, y, z, roomSize, doorWidth, doorHeight) {
   let roomZ = Math.floor(z / roomSize);
   spawnedRooms.add(roomKey(roomX, roomZ));
 
-  addDisplays(x, y, z);
+  hangRoomArt(addDisplays(x, y, z), x, y, z);
 
   const thickness = 6;
   const halfRoomSize = roomSize / 2;
@@ -819,12 +852,9 @@ function roomKey(x, z) {
   return `${x},${z}`;
 }
 
-async function checkAndSpawnRoom(x, z, roomSize, doorWidth, doorHeight) {
-  let key = roomKey(x, z);
-  if (!spawnedRooms.has(key) && artIndex3d <= TOTAL_ART - 1) {
+function checkAndSpawnRoom(x, z, roomSize, doorWidth, doorHeight) {
+  if (!spawnedRooms.has(roomKey(x, z)) && next3d < pieces.length) {
     createRoom(x * roomSize, 0, z * roomSize, roomSize, doorWidth, doorHeight);
-    await load4ArtPieces(x * roomSize, 0, z * roomSize);
-    spawnedRooms.add(key);
   }
 }
 
@@ -843,12 +873,12 @@ function updatePlayerRoom(playerPosition) {
   }
 }
 
-async function spawnAdjacentRooms(x, z) {
+function spawnAdjacentRooms(x, z) {
   for (let dx = -1; dx <= 1; dx++) {
     for (let dz = -1; dz <= 1; dz++) {
       // Skip the current room
       if (dx !== 0 || dz !== 0) {
-        await checkAndSpawnRoom(
+        checkAndSpawnRoom(
           x + dx,
           z + dz,
           roomSize,
@@ -864,25 +894,22 @@ var mouse = {
   x: 0,
   y: 0,
 };
-const onMouseClick = (event) => {
-  if (currentView === "3D") {
-    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+// A tap or click on the scene picks a display only if the pointer barely
+// moved, so ending a camera drag or swipe doesn't open one.
+let pointerStart = null;
+renderer.domElement.addEventListener("pointerdown", (event) => {
+  pointerStart = { x: event.clientX, y: event.clientY };
+});
+renderer.domElement.addEventListener("pointerup", (event) => {
+  const start = pointerStart;
+  pointerStart = null;
+  if (!start || currentView !== "3D") return;
+  if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) return;
 
-    handleSceneClick();
-  }
-};
-
-const onTouchStart = (event) => {
-  if (currentView === "3D") {
-    const touch = event.touches[0];
-
-    mouse.x = (touch.clientX / window.innerWidth) * 2 - 1;
-    mouse.y = -(touch.clientY / window.innerHeight) * 2 + 1;
-
-    handleSceneClick();
-  }
-};
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+  handleSceneClick();
+});
 
 function handleSceneClick() {
   raycaster.setFromCamera(mouse, camera);
@@ -890,37 +917,21 @@ function handleSceneClick() {
   const allIntersects = raycaster.intersectObjects(allObjects, true);
   const displayIntersects = raycaster.intersectObjects(displays, true);
 
-  if (document.getElementById("topImage").style.display === "block") {
-    hideDisplayOverlay();
-  } else if (displayIntersects.length > 0) {
+  // Only a display that isn't hidden behind something else.
+  if (displayIntersects.length > 0) {
     const nearestDisplay = displayIntersects[0].object;
-    const nearestObject = allIntersects[0].object;
-
-    if (nearestObject !== nearestDisplay) {
-      hideDisplayOverlay();
-      return;
+    if (allIntersects[0].object === nearestDisplay && nearestDisplay.piece) {
+      openSplash(nearestDisplay.piece);
     }
-
-    handleDisplayClicked(nearestDisplay);
   }
 }
-
-function handleDisplayClicked(displayClicked) {
-  if (displayClicked) {
-    document.getElementById("topImage").src = displayClicked.imageUrl;
-    showDisplayOverlay();
-  }
-}
-
-window.addEventListener("click", onMouseClick, false);
-window.addEventListener("touchstart", onTouchStart, false);
 
 // KEYBOARD CONTROLS
 const keysPressed = {};
 document.addEventListener(
   "keydown",
   (event) => {
-    keysPressed[event.key.toLowerCase()] = true;
+    if (currentView === "3D") keysPressed[event.key.toLowerCase()] = true;
   },
   false
 );
@@ -932,23 +943,13 @@ document.addEventListener(
   false
 );
 
-function showDisplayOverlay() {
-  document.getElementById("displayImage").style.display = "block";
-  document.getElementById("topImage").style.display = "block";
-  adjustTopImageSize();
+// Let go of every key and the joystick, so nothing stays held down after
+// switching views or leaving the window mid-press.
+function releaseControls() {
+  for (const key in keysPressed) keysPressed[key] = false;
+  joyValues.forward = joyValues.backward = joyValues.left = joyValues.right = 0;
 }
-
-function hideDisplayOverlay() {
-  document.getElementById("displayImage").style.display = "none";
-  document.getElementById("topImage").style.display = "none";
-}
-
-function adjustTopImageSize() {
-  const backgroundImage = document.querySelector(".full-screen-image");
-  const topImage = document.querySelector(".top-image");
-  topImage.style.maxWidth = backgroundImage.offsetWidth * 0.5 + "px";
-  topImage.style.maxHeight = backgroundImage.offsetHeight * 0.5 + "px";
-}
+window.addEventListener("blur", releaseControls);
 
 // JOYSTICK
 var joyManager;
@@ -1010,6 +1011,7 @@ function addJoystick() {
 const clock = new THREE.Clock();
 const timeStep = 1 / 60;
 var simulating = true;
+let frame = 0;
 function animate() {
   if (simulating) {
     let mixerUpdateDelta = clock.getDelta();
@@ -1024,6 +1026,7 @@ function animate() {
       body.quaternion.copy(guy.quaternion);
       updatePlayerRoom(characterControls.model.position);
     }
+    if (++frame % 20 === 0) updateScreenVideos();
     orbitControls.update();
     renderer.render(scene, camera);
     world.step(timeStep, mixerUpdateDelta);
@@ -1044,10 +1047,16 @@ THREE.DefaultLoadingManager.onLoad = () => {
 
 // RESIZE HANDLER
 function onWindowResize() {
-  adjustTopImageSize();
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const slider = document.getElementById("sizeSlider");
+  slider.max = window.innerWidth - 40;
+  if (+slider.value > +slider.max) {
+    slider.value = slider.max;
+    adjustImageSize(slider.value);
+  }
 }
 window.addEventListener("resize", onWindowResize);
 
@@ -1070,3 +1079,5 @@ function light() {
   dirLight.position.set(-60, 100, -10);
   scene.add(dirLight);
 }
+
+init();

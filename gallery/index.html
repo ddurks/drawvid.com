@@ -2,6 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>drawvid gallery</title>
     <meta name="description" content="drawvid's art gallery" />
     <meta property="og:type" content="website" />
@@ -10,7 +11,7 @@
     <meta property="og:url" content="https://drawvid.com/gallery/" />
     <meta property="og:image" content="https://drawvid.com/assets/share-2.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=3">
     <script defer src="https://hq.drawvid.com/v.js"></script>
   </head>
   <body>
@@ -18,8 +19,16 @@
       <button id="toggleView" class="btn">      switch to
         <img id="toggleImage" src="./assets/2d.png" alt="Dimension Toggle"/></button>
     </div>
-    <img id="displayImage" src="./assets/display.png" alt="Gallery Display" class="full-screen-image">
-    <img id="topImage" alt="Gallery Image" class="top-image">
+    <div id="splash" hidden>
+      <div id="splashComputer">
+        <img class="splash-bezel" src="./assets/display-nox.png" alt="">
+        <div class="splash-screen">
+          <img id="splashImage" alt="" title="open full size">
+          <video id="splashVideo" loop playsinline hidden title="open full size"></video>
+        </div>
+        <button id="splashClose" aria-label="Close"><img src="./assets/close-x.png" alt=""></button>
+      </div>
+    </div>
     <div id="galleryContainer">
       <div id="galleryHeader">
         <img id="galleryHeaderImg" src="assets/drawvidcom.png">
@@ -46,7 +55,6 @@
         }
     </script>
     <script type="text/javascript" src="./lib/nipplejs.js"></script>
-    <script src="https://sdk.amazonaws.com/js/aws-sdk-2.800.0.min.js"></script>
-    <script type="module" src="index.js"></script>
+    <script type="module" src="index.js?v=3"></script>
   </body>
 </html>
