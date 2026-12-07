@@ -621,6 +621,16 @@ class DrawvidDotCom extends Phaser.Scene {
 
     this.aboutPopup = new PopUp(this);
     this.aboutPopup.setTextColor("#000000");
+
+    // The page drew the buttons in HTML to have them up before Phaser was;
+    // once this scene has drawn a frame, it takes over from them.
+    this.game.events.once(Phaser.Core.Events.POST_RENDER, () => {
+      document.getElementById("first-paint")?.remove();
+      if (window.drawvidAboutPending) {
+        window.drawvidAboutPending = false;
+        this.aboutPopUp();
+      }
+    });
   }
 
   addButtons() {

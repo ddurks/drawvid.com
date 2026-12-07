@@ -15,6 +15,7 @@
     <meta property="og:image" content="https://drawvid.com/assets/share-2.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" href="/assets/favicon.ico" />
     <style>
       body {
         background-color: #639bff;
@@ -27,37 +28,186 @@
         overflow: hidden;
       }
 
-      #phaser-div {
+      #phaser-div,
+      #first-paint {
         position: fixed;
         inset: 0;
+        overflow: hidden;
       }
 
-      .image-container {
-        width: 300px;
-        height: 300px;
-        background: #eee;
-        text-align: center;
-        line-height: 300px;
-        display: none;
+      /* The scene drawn in plain HTML, where the Phaser one will be, so the
+         buttons are there to click before Phaser has loaded. It is laid out
+         in game units and scaled to the window like the canvas. */
+      #first-paint {
+        z-index: 1;
       }
-
-      .image-container img {
-        vertical-align: middle;
-        z-index: 10000;
+      #fp-scene {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform-origin: 0 0;
+      }
+      #fp-scene img,
+      #fp-hills {
+        position: absolute;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        -webkit-user-drag: none;
+        user-select: none;
+      }
+      #fp-hills {
+        left: 0;
+        bottom: 0;
+        height: 512px;
+        width: 100%;
+        background: url(/assets/ground.png), url(/assets/bg.png);
+        background-size: 512px 512px;
+        background-repeat: repeat-x;
+      }
+      #fp-scene button {
+        all: unset;
+        cursor: pointer;
       }
     </style>
-    <link rel="icon" , href="/assets/favicon.ico" />
-    <script
-      defer
-      src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"
-    ></script>
-    <script defer src="/src/smilers.js?v=6"></script>
+    <script defer src="/lib/phaser-arcade-physics-3.60.0.min.js"></script>
+    <script defer src="/src/smilers.js?v=7"></script>
     <script defer src="https://hq.drawvid.com/v.js"></script>
   </head>
   <body>
-    <div class="image-container">
-      <img id="artImg" />
-    </div>
     <div id="phaser-div"></div>
+    <div id="first-paint">
+      <div id="fp-scene">
+        <div id="fp-hills"></div>
+        <img data-at="W-64 G-62 32 32" src="/assets/gallery-bg.png" alt="" />
+        <a href="/gallery"
+          ><img data-at="W-64 G-62 32 32" src="/assets/gallery-fg.png" alt="gallery"
+        /></a>
+        <a href="https://onlinelounge.drawvid.com/"
+          ><img id="fp-lounge" src="/assets/lounge-button.png" alt="online lounge"
+        /></a>
+        <a href="https://divedave.drawvid.com/"
+          ><img id="fp-divedave" src="/assets/divedave-button.png" alt="dive dave"
+        /></a>
+        <a href="/code"
+          ><img data-at="M-128 T 28 11" src="/assets/code-button.png" alt="code"
+        /></a>
+        <a id="fp-game" href="https://cyberia.drawvid.com/"
+          ><img data-at="M T 32 32" src="/assets/cyberia-button.png" alt="cyberia"
+        /></a>
+        <button id="fp-about">
+          <img data-at="M+128 T 28 11" src="/assets/about-button.png" alt="about" />
+        </button>
+        <img data-at="48 48 16 16" src="/assets/drawvid-logo.png" alt="drawvid" />
+        <a href="https://www.instagram.com/drawvid"
+          ><img data-at="W-212 48 16 16" src="/assets/instagram.png" alt="instagram"
+        /></a>
+        <a href="https://www.twitter.com/drawvid"
+          ><img data-at="W-132 48 16 16" src="/assets/twitter.png" alt="twitter"
+        /></a>
+        <a href="https://www.giphy.com/drawvid"
+          ><img data-at="W-52 48 16 16" src="/assets/giphy.png" alt="giphy"
+        /></a>
+      </div>
+    </div>
+    <script>
+      // Lays the HTML scene out as src/smilers.js lays out the canvas one
+      // (keep SIZE, the positions and the game list in step with it). Each
+      // data-at is "x y w h": the centre in game units, where W is the
+      // width, M the middle, T a third of the way down and G the ground,
+      // and the size in game units drawn at 4x.
+      (function () {
+        var SIZE = 512;
+        var scene = document.getElementById("fp-scene");
+        var games = ["cyberia", "stuntguy"];
+        var gameLink = document.getElementById("fp-game");
+        var current = Math.floor(Math.random() * games.length);
+
+        function showGame() {
+          var name = games[current];
+          gameLink.href = "https://" + name + ".drawvid.com/";
+          gameLink.firstChild.src = "/assets/" + name + "-button.png";
+          gameLink.firstChild.alt = name;
+        }
+        showGame();
+        var rotating = setInterval(function () {
+          if (!document.getElementById("first-paint")) {
+            return clearInterval(rotating);
+          }
+          current = (current + 1) % games.length;
+          showGame();
+        }, 2500);
+
+        // Clicked before Phaser is up: smilers.js opens it when it is.
+        document.getElementById("fp-about").onclick = function () {
+          window.drawvidAboutPending = true;
+        };
+
+        function place(img, x, y, w, h) {
+          img.style.left = x - w * 2 + "px";
+          img.style.top = y - h * 2 + "px";
+          img.style.width = w * 4 + "px";
+          img.style.height = h * 4 + "px";
+        }
+
+        function layout() {
+          if (!document.getElementById("first-paint")) {
+            return window.removeEventListener("resize", layout);
+          }
+          var w = window.innerWidth || SIZE,
+            h = window.innerHeight || SIZE;
+          var even = function (n) {
+            return 2 * Math.ceil(n / 2);
+          };
+          var W = w >= h ? even((SIZE * w) / h) : SIZE;
+          var H = w >= h ? SIZE : even((SIZE * h) / w);
+          var G = H - 124;
+          var vars = { W: W, M: W / 2, T: H / 3, G: G };
+          var scale = Math.max(w / W, h / H);
+
+          scene.style.width = W + "px";
+          scene.style.height = H + "px";
+          scene.style.transform =
+            "scale(" + scale + ") translate(-50%, -50%)";
+          document.getElementById("fp-hills").style.backgroundPositionX =
+            W / 2 - SIZE / 2 + "px";
+
+          var evalTerm = function (term) {
+            var m = /^([A-Z])?([+-]?\d+)?$/.exec(term);
+            return (m[1] ? vars[m[1]] : 0) + (m[2] ? +m[2] : 0);
+          };
+          var placed = scene.querySelectorAll("[data-at]");
+          for (var i = 0; i < placed.length; i++) {
+            var at = placed[i].getAttribute("data-at").split(" ");
+            place(
+              placed[i],
+              evalTerm(at[0]),
+              evalTerm(at[1]),
+              +at[2],
+              +at[3],
+            );
+          }
+
+          // The bottom buttons hang by their top edge, off the corners of a
+          // narrow screen.
+          var room = (W - SIZE) / 2;
+          place(
+            document.getElementById("fp-lounge"),
+            W - Math.min(128, SIZE / 5 + room),
+            H - 64,
+            64,
+            32,
+          );
+          place(
+            document.getElementById("fp-divedave"),
+            Math.min(128, SIZE / 8 + room),
+            H - 64,
+            64,
+            32,
+          );
+        }
+        layout();
+        window.addEventListener("resize", layout);
+      })();
+    </script>
   </body>
 </html>
